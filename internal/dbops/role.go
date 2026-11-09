@@ -45,7 +45,7 @@ func (i *impl) GetRole(ctx context.Context, id string, clusterName *string) (*Ro
 	sql, err := querybuilder.NewSelect(
 		[]querybuilder.Field{querybuilder.NewField("name")},
 		"system.roles",
-	).WithCluster(clusterName).Where(querybuilder.WhereEquals("id", id)).Build()
+	).WithClusterAllReplicas(clusterName).Where(querybuilder.WhereEquals("id", id)).Build()
 	if err != nil {
 		return nil, errors.WithMessage(err, "error building query")
 	}
