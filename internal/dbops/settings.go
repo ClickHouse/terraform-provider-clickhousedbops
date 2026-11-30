@@ -20,7 +20,7 @@ type Setting struct {
 }
 
 func (i *impl) CreateSetting(ctx context.Context, settingsProfileID string, setting Setting, clusterName *string, timeout time.Duration) (*Setting, error) {
-	settingsProfile, err := getDependency(ctx, "settings profile", settingsProfileID, func() (*SettingsProfile, error) {
+	settingsProfile, err := retryWithBackoff(ctx, "settings profile", settingsProfileID, func() (*SettingsProfile, error) {
 		return i.GetSettingsProfile(ctx, settingsProfileID, clusterName)
 	}, timeout)
 	if err != nil {

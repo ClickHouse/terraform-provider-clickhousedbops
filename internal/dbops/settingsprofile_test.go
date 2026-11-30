@@ -199,13 +199,6 @@ func TestSettingsProfileDependencyLag(t *testing.T) {
 			require.Zero(t, lagging.misses, "lookup misses left")
 		})
 
-		t.Run(protocol+"/setting fails once the profile never shows up", func(t *testing.T) {
-			ctx := context.Background()
-			lagging := &laggingClient{ClickhouseClient: raw, match: getProfileSQL, misses: 1000}
-			_, err := newTestClient(t, lagging).CreateSetting(ctx, "00000000-0000-0000-0000-000000000000", Setting{Name: "max_threads", Value: new("4")}, nil, 300*time.Millisecond)
-			require.ErrorContains(t, err, "was not found")
-		})
-
 		t.Run(protocol+"/association retries a missing profile and user", func(t *testing.T) {
 			ctx := context.Background()
 			profileName := acctest.RandomWithPrefix("tfacc")

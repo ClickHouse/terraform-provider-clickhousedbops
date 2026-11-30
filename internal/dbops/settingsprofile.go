@@ -168,7 +168,7 @@ func (i *impl) UpdateSettingsProfile(ctx context.Context, settingsProfile Settin
 }
 
 func (i *impl) AssociateSettingsProfile(ctx context.Context, id string, roleId *string, userId *string, clusterName *string) error {
-	profile, err := getDependency(ctx, "settings profile", id, func() (*SettingsProfile, error) {
+	profile, err := retryWithBackoff(ctx, "settings profile", id, func() (*SettingsProfile, error) {
 		return i.GetSettingsProfile(ctx, id, clusterName)
 	}, i.readAfterWriteTimeoutArgs()...)
 	if err != nil {
@@ -176,7 +176,7 @@ func (i *impl) AssociateSettingsProfile(ctx context.Context, id string, roleId *
 	}
 
 	if roleId != nil {
-		role, err := getDependency(ctx, "role", *roleId, func() (*Role, error) {
+		role, err := retryWithBackoff(ctx, "role", *roleId, func() (*Role, error) {
 			return i.GetRole(ctx, *roleId, clusterName)
 		}, i.readAfterWriteTimeoutArgs()...)
 		if err != nil {
@@ -199,7 +199,7 @@ func (i *impl) AssociateSettingsProfile(ctx context.Context, id string, roleId *
 
 		return nil
 	} else if userId != nil {
-		user, err := getDependency(ctx, "user", *userId, func() (*User, error) {
+		user, err := retryWithBackoff(ctx, "user", *userId, func() (*User, error) {
 			return i.GetUser(ctx, *userId, clusterName)
 		}, i.readAfterWriteTimeoutArgs()...)
 		if err != nil {
