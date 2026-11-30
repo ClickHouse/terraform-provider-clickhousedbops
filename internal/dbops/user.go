@@ -73,7 +73,7 @@ func (i *impl) CreateUser(ctx context.Context, user User, clusterName *string) (
 func (i *impl) GetUser(ctx context.Context, id string, clusterName *string) (*User, error) { // nolint:dupl
 	sql, err := querybuilder.
 		NewSelect([]querybuilder.Field{querybuilder.NewField("name")}, "system.users").
-		WithCluster(clusterName).
+		WithClusterAllReplicas(clusterName).
 		Where(querybuilder.WhereEquals("id", id)).
 		Build()
 	if err != nil {

@@ -53,7 +53,7 @@ func (i *impl) GetSettingsProfile(ctx context.Context, id string, clusterName *s
 			},
 			"system.settings_profiles",
 		).
-		WithCluster(clusterName).
+		WithClusterAllReplicas(clusterName).
 		Where(querybuilder.WhereEquals("id", id)).
 		Build()
 	if err != nil {
