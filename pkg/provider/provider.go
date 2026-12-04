@@ -43,15 +43,17 @@ const (
 
 	authStrategyPassword  = "password"
 	authStrategyBasicAuth = "basicauth"
+	authStrategyJWT       = "jwt"
 
 	defaultQueryTimeout = 300 * time.Second
 
 	envPassword = "CLICKHOUSEDBOPS_PASSWORD" //nolint:gosec // G101: an environment variable name, not a credential.
+	envJWT      = "CLICKHOUSEDBOPS_JWT"      //nolint:gosec // G101: an environment variable name, not a credential.
 )
 
 var (
 	availableProtocols      = []string{protocolNative, protocolNativeSecure, protocolHTTP, protocolHTTPS}
-	availableAuthStrategies = []string{authStrategyPassword, authStrategyBasicAuth}
+	availableAuthStrategies = []string{authStrategyPassword, authStrategyBasicAuth, authStrategyJWT}
 )
 
 // Ensure Provider satisfies various provider interfaces.
@@ -87,14 +89,14 @@ func (p *Provider) Schema(ctx context.Context, req provider.SchemaRequest, resp 
 				Attributes: map[string]schema.Attribute{
 					"strategy": schema.StringAttribute{
 						Required:    true,
-						Description: "The authentication method to use",
+						Description: fmt.Sprintf("The authentication method to use. Use %q with the native protocols, %q with the HTTP protocols, or %q with the nativesecure and https protocols.", authStrategyPassword, authStrategyBasicAuth, authStrategyJWT),
 						Validators: []validator.String{
 							stringvalidator.OneOf(availableAuthStrategies...),
 						},
 					},
 					"username": schema.StringAttribute{
-						Required:    true,
-						Description: "The username to use to authenticate to ClickHouse",
+						Optional:    true,
+						Description: fmt.Sprintf("The username to use to authenticate to ClickHouse. Required for the %q and %q strategies; not allowed with %q, where the user comes from the token.", authStrategyPassword, authStrategyBasicAuth, authStrategyJWT),
 						Validators: []validator.String{
 							stringvalidator.LengthAtLeast(1),
 						},
@@ -103,6 +105,14 @@ func (p *Provider) Schema(ctx context.Context, req provider.SchemaRequest, resp 
 						Optional:    true,
 						Sensitive:   true,
 						Description: "The password to use to authenticate to ClickHouse. Alternatively, can be configured using the `CLICKHOUSEDBOPS_PASSWORD` environment variable.",
+						Validators: []validator.String{
+							stringvalidator.LengthAtLeast(1),
+						},
+					},
+					"jwt": schema.StringAttribute{
+						Optional:    true,
+						Sensitive:   true,
+						Description: fmt.Sprintf("The JSON Web Token to authenticate to ClickHouse with when using the %q strategy. Alternatively, can be configured using the `%s` environment variable.", authStrategyJWT, envJWT),
 						Validators: []validator.String{
 							stringvalidator.LengthAtLeast(1),
 						},
@@ -182,13 +192,31 @@ func buildTLSConfig(cfg *TLSConfig) (*tls.Config, error) {
 	return tlsConfig, nil
 }
 
-// passwordFromConfigOrEnv returns the configured password, or CLICKHOUSEDBOPS_PASSWORD when it is unset.
-func passwordFromConfigOrEnv(configured types.String) string {
+// fromConfigOrEnv returns the configured value, or the envVar environment variable when it is unset.
+func fromConfigOrEnv(configured types.String, envVar string) string {
 	if !configured.IsNull() {
 		return configured.ValueString()
 	}
 
-	return os.Getenv(envPassword)
+	return os.Getenv(envVar)
+}
+
+// jwtAuthFromConfig builds the JWT auth for the jwt strategy, rejecting credentials that only apply to the other strategies.
+func jwtAuthFromConfig(cfg AuthConfig) (*clickhouseclient.JWTAuth, []string) {
+	var errs []string
+	if !cfg.Username.IsNull() {
+		errs = append(errs, fmt.Sprintf("username must not be set with the %q strategy, the user comes from the token", authStrategyJWT))
+	}
+	if !cfg.Password.IsNull() {
+		errs = append(errs, fmt.Sprintf("password must not be set with the %q strategy", authStrategyJWT))
+	}
+
+	auth := &clickhouseclient.JWTAuth{Token: fromConfigOrEnv(cfg.JWT, envJWT)}
+	if valid, validationErrs := auth.ValidateConfig(); !valid {
+		errs = append(errs, validationErrs...)
+	}
+
+	return auth, errs
 }
 
 func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
@@ -237,19 +265,32 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 			fallthrough
 		case protocolNativeSecure:
 			var auth *clickhouseclient.UserPasswordAuth
+			var jwtAuth *clickhouseclient.JWTAuth
 			switch data.AuthConfig.Strategy.ValueString() {
 			case authStrategyPassword:
 				auth = &clickhouseclient.UserPasswordAuth{
 					Username: data.AuthConfig.Username.ValueString(),
-					Password: passwordFromConfigOrEnv(data.AuthConfig.Password),
+					Password: fromConfigOrEnv(data.AuthConfig.Password, envPassword),
 				}
 
 				valid, errorStrings := auth.ValidateConfig()
 				if !valid {
 					resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy configuration. %s", strings.Join(errorStrings, ", ")))
 				}
+			case authStrategyJWT:
+				if data.Protocol.ValueString() != protocolNativeSecure {
+					resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("the %q authentication strategy requires the %q protocol", authStrategyJWT, protocolNativeSecure))
+					return
+				}
+
+				var errs []string
+				jwtAuth, errs = jwtAuthFromConfig(data.AuthConfig)
+				if len(errs) > 0 {
+					resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy configuration. %s", strings.Join(errs, ", ")))
+					return
+				}
 			default:
-				resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %q", data.AuthConfig.Strategy, protocolNative, authStrategyPassword))
+				resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %q and %q", data.AuthConfig.Strategy, protocolNative, authStrategyPassword, authStrategyJWT))
 				return
 			}
 
@@ -280,6 +321,7 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 				Host:             data.Host.ValueString(),
 				Port:             port,
 				UserPasswordAuth: auth,
+				JWTAuth:          jwtAuth,
 				TLSConfig:        nativeTLSConfig,
 			}
 
@@ -290,19 +332,32 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 			fallthrough
 		case protocolHTTPS:
 			var auth *clickhouseclient.BasicAuth
+			var jwtAuth *clickhouseclient.JWTAuth
 			switch data.AuthConfig.Strategy.ValueString() {
 			case authStrategyBasicAuth:
 				auth = &clickhouseclient.BasicAuth{
 					Username: data.AuthConfig.Username.ValueString(),
-					Password: passwordFromConfigOrEnv(data.AuthConfig.Password),
+					Password: fromConfigOrEnv(data.AuthConfig.Password, envPassword),
 				}
 
 				valid, errorStrings := auth.ValidateConfig()
 				if !valid {
 					resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy configuration. %s", strings.Join(errorStrings, ", ")))
 				}
+			case authStrategyJWT:
+				if data.Protocol.ValueString() != protocolHTTPS {
+					resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("the %q authentication strategy requires the %q protocol", authStrategyJWT, protocolHTTPS))
+					return
+				}
+
+				var errs []string
+				jwtAuth, errs = jwtAuthFromConfig(data.AuthConfig)
+				if len(errs) > 0 {
+					resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy configuration. %s", strings.Join(errs, ", ")))
+					return
+				}
 			default:
-				resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %q", data.AuthConfig.Strategy, protocolHTTP, authStrategyBasicAuth))
+				resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %q and %q", data.AuthConfig.Strategy, protocolHTTP, authStrategyBasicAuth, authStrategyJWT))
 				return
 			}
 
@@ -336,6 +391,7 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 				Host:      data.Host.ValueString(),
 				Port:      port,
 				BasicAuth: auth,
+				JWTAuth:   jwtAuth,
 				TLSConfig: tlsConfig,
 			}
 
