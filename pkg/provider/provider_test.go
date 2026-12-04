@@ -245,3 +245,19 @@ func TestJWTAuthFromConfig_RejectsUsernameAndPassword(t *testing.T) {
 		t.Fatalf("expected errors for username and password, got %v", errs)
 	}
 }
+
+func TestUnsupportedStrategyMessage_NamesProtocolAndItsStrategies(t *testing.T) {
+	cases := map[string]string{
+		protocolNative:       `invalid authentication strategy "basicauth". native protocol only supports "password"`,
+		protocolNativeSecure: `invalid authentication strategy "basicauth". nativesecure protocol only supports "password" and "jwt"`,
+		protocolHTTP:         `invalid authentication strategy "basicauth". http protocol only supports "basicauth"`,
+		protocolHTTPS:        `invalid authentication strategy "password". https protocol only supports "basicauth" and "jwt"`,
+	}
+	strategy := map[string]string{protocolNative: "basicauth", protocolNativeSecure: "basicauth", protocolHTTP: "basicauth", protocolHTTPS: "password"}
+
+	for protocol, want := range cases {
+		if got := unsupportedStrategyMessage(strategy[protocol], protocol); got != want {
+			t.Errorf("%s: got %q, want %q", protocol, got, want)
+		}
+	}
+}

@@ -201,6 +201,28 @@ func fromConfigOrEnv(configured types.String, envVar string) string {
 	return os.Getenv(envVar)
 }
 
+// unsupportedStrategyMessage describes an auth strategy the protocol does not support, listing the ones it does.
+func unsupportedStrategyMessage(strategy, protocol string) string {
+	var supported []string
+	switch protocol {
+	case protocolNative:
+		supported = []string{authStrategyPassword}
+	case protocolNativeSecure:
+		supported = []string{authStrategyPassword, authStrategyJWT}
+	case protocolHTTP:
+		supported = []string{authStrategyBasicAuth}
+	case protocolHTTPS:
+		supported = []string{authStrategyBasicAuth, authStrategyJWT}
+	}
+
+	quoted := make([]string, len(supported))
+	for i, s := range supported {
+		quoted[i] = fmt.Sprintf("%q", s)
+	}
+
+	return fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %s", strategy, protocol, strings.Join(quoted, " and "))
+}
+
 // jwtAuthFromConfig builds the JWT auth for the jwt strategy, rejecting credentials that only apply to the other strategies.
 func jwtAuthFromConfig(cfg AuthConfig) (*clickhouseclient.JWTAuth, []string) {
 	var errs []string
@@ -290,7 +312,7 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 					return
 				}
 			default:
-				resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %q and %q", data.AuthConfig.Strategy, protocolNative, authStrategyPassword, authStrategyJWT))
+				resp.Diagnostics.AddError("invalid configuration", unsupportedStrategyMessage(data.AuthConfig.Strategy.ValueString(), data.Protocol.ValueString()))
 				return
 			}
 
@@ -357,7 +379,7 @@ func (p *Provider) Configure(ctx context.Context, req provider.ConfigureRequest,
 					return
 				}
 			default:
-				resp.Diagnostics.AddError("invalid configuration", fmt.Sprintf("invalid authentication strategy %q. %s protocol only supports %q and %q", data.AuthConfig.Strategy, protocolHTTP, authStrategyBasicAuth, authStrategyJWT))
+				resp.Diagnostics.AddError("invalid configuration", unsupportedStrategyMessage(data.AuthConfig.Strategy.ValueString(), data.Protocol.ValueString()))
 				return
 			}
 
