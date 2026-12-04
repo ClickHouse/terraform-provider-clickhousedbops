@@ -28,3 +28,16 @@ func (b *BasicAuth) ValidateConfig() (bool, []string) {
 
 	return len(errors) == 0, errors
 }
+
+type JWTAuth struct {
+	Token string
+}
+
+func (j *JWTAuth) ValidateConfig() (bool, []string) {
+	errors := make([]string, 0)
+	if j.Token == "" {
+		errors = append(errors, "JWT must be set")
+	}
+
+	return len(errors) == 0, errors
+}
