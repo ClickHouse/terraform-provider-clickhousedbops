@@ -136,6 +136,8 @@ func TestGrantPrivilege_shards(t *testing.T) {
 	}{
 		{name: "finds a source grant stored as READ and WRITE", grant: source("REMOTE"), wantFound: true},
 		{name: "finds another source grant stored as READ and WRITE", grant: source("S3"), wantFound: true},
+		{name: "finds a recently added source grant stored as READ and WRITE", grant: source("BIGQUERY"), wantFound: true},
+		{name: "finds the SOURCES group stored as READ and WRITE on any source", grant: source("SOURCES"), wantFound: true},
 		{name: "finds a table grant without reporting an overlap", grant: GrantPrivilege{AccessType: "SELECT", DatabaseName: new("db"), TableName: new("t")}, wantFound: true},
 		{name: "does not take READ alone for a source grant", existing: "READ ON REMOTE", grant: source("REMOTE")},
 	}
