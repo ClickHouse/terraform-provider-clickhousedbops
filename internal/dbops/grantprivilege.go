@@ -14,27 +14,6 @@ import (
 	"github.com/ClickHouse/terraform-provider-clickhousedbops/internal/querybuilder"
 )
 
-// Legacy source privileges, which ClickHouse 25.7+ stores as READ and WRITE on the source.
-var sourcesFamily = map[string]bool{
-	"AZURE":    true,
-	"FILE":     true,
-	"HDFS":     true,
-	"HIVE":     true,
-	"JDBC":     true,
-	"KAFKA":    true,
-	"MONGO":    true,
-	"MYSQL":    true,
-	"NATS":     true,
-	"ODBC":     true,
-	"POSTGRES": true,
-	"RABBITMQ": true,
-	"REDIS":    true,
-	"REMOTE":   true,
-	"S3":       true,
-	"SQLITE":   true,
-	"URL":      true,
-}
-
 type GrantPrivilege struct {
 	AccessType      string  `json:"access_type"`
 	AccessObject    *string `json:"access_object"`
@@ -147,17 +126,9 @@ func (i *impl) GetGrantPrivilege(ctx context.Context, grantPrivilege *GrantPrivi
 		accessObjects = sourceFilterTargets(*grantPrivilege.AccessObject, *grantPrivilege.SourceFilter)
 	}
 
-	isReadWrite := false
-	var accessTypes []string
-	switch {
-	case capabilityFlags.SourcesGrantReadWriteSeparation && sourcesFamily[grantPrivilege.AccessType]:
-		accessTypes = []string{"READ", "WRITE"}
-		accessObjects = []string{grantPrivilege.AccessType}
-		isReadWrite = true
-	case len(grantPrivilege.ExpandedAccessTypes) > 0:
+	accessTypes := []string{grantPrivilege.AccessType}
+	if len(grantPrivilege.ExpandedAccessTypes) > 0 {
 		accessTypes = grantPrivilege.ExpandedAccessTypes
-	default:
-		accessTypes = []string{grantPrivilege.AccessType}
 	}
 
 	existing, err := i.grantsForGrantee(ctx, grantPrivilege.GranteeUserName, grantPrivilege.GranteeRoleName, clusterName, allowCached)
@@ -165,19 +136,33 @@ func (i *impl) GetGrantPrivilege(ctx context.Context, grantPrivilege *GrantPrivi
 		return nil, err
 	}
 
-	seen := map[string]bool{}
-	for _, row := range existing {
-		if slices.Contains(accessTypes, row.AccessType) &&
-			name(row.DatabaseName) == database &&
-			name(row.TableName) == table &&
-			name(row.ColumnName) == column &&
-			slices.Contains(accessObjects, name(row.AccessObject)) {
-			seen[row.AccessType] = true
+	stored := func(accessTypes, accessObjects []string) map[string]bool {
+		seen := map[string]bool{}
+		for _, row := range existing {
+			if slices.Contains(accessTypes, row.AccessType) &&
+				name(row.DatabaseName) == database &&
+				name(row.TableName) == table &&
+				name(row.ColumnName) == column &&
+				slices.Contains(accessObjects, name(row.AccessObject)) {
+				seen[row.AccessType] = true
+			}
 		}
+		return seen
 	}
 
-	if (isReadWrite && len(seen) == len(accessTypes)) || (!isReadWrite && len(seen) > 0) {
+	if len(stored(accessTypes, accessObjects)) > 0 {
 		return grantPrivilege, nil
+	}
+
+	// ClickHouse 25.7+ stores a legacy source privilege as READ and WRITE on the source, and SOURCES as READ and WRITE on any source.
+	if capabilityFlags.SourcesGrantReadWriteSeparation {
+		source := grantPrivilege.AccessType
+		if source == "SOURCES" {
+			source = ""
+		}
+		if len(stored([]string{"READ", "WRITE"}, []string{source})) == 2 {
+			return grantPrivilege, nil
+		}
 	}
 
 	var covering []GrantPrivilege
