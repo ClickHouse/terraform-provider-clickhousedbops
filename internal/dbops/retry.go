@@ -48,7 +48,7 @@ func retryWithBackoff[T any](
 	for {
 		result, err := retrievalFunc()
 		if err != nil {
-			return nil, fmt.Errorf("error retrieving created %s: %w", resourceType, err)
+			return nil, fmt.Errorf("error retrieving %s: %w", resourceType, err)
 		}
 
 		if result != nil {
@@ -66,7 +66,7 @@ func retryWithBackoff[T any](
 		case <-retryCtx.Done():
 			timer.Stop()
 			return nil, fmt.Errorf(
-				"%s %q was created but could not be retrieved within timeout (%v): %w",
+				"%s %q not found within timeout (%v): %w",
 				resourceType, resourceIdentifier, retryTimeout, retryCtx.Err(),
 			)
 		case <-timer.C:
