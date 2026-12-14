@@ -20,14 +20,12 @@ Every change is applied in place with `ALTER QUOTA`, except `cluster_name`, whic
 
 ## Grantees
 
-Set at most one of:
+Set exactly one of:
 
 - `grantee_names`: a set of user and role names. ClickHouse stores these as one untyped list and resolves each name to a user before a role, so users and roles are not distinguished here.
 - `grantee_all_except`: apply to all users and roles, excluding the ones listed. An empty set (`[]`) applies to everyone with no exclusions.
 
-When neither is set, the quota applies to nobody (`TO NONE`).
-
-When a grantee is dropped, ClickHouse removes it from the quota, and recreating a user or role with the same name doesn't add it back. The next plan shows the grantee being added again.
+When a grantee is dropped, ClickHouse removes it from the quota, and recreating a user or role with the same name doesn't add it back. The next plan shows the grantee being added again. A quota changed outside Terraform to apply to nobody also shows as a change.
 
 ## ClickHouse versions
 

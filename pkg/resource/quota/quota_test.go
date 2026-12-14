@@ -251,8 +251,14 @@ func TestQuota_acceptance(t *testing.T) {
 		return &config
 	}
 
-	// notGranted has no key, no intervals and no grantees.
-	notGranted := resourcebuilder.New(resourceType, resourceName).
+	// minimal has no key and no intervals, so it limits nobody although it applies to everyone.
+	minimal := resourcebuilder.New(resourceType, resourceName).
+		WithStringAttribute("name", "service_quota").
+		WithEmptyListAttribute("grantee_all_except").
+		Build()
+
+	// noGrantees sets neither grantee_names nor grantee_all_except.
+	noGrantees := resourcebuilder.New(resourceType, resourceName).
 		WithStringAttribute("name", "service_quota").
 		Build()
 
@@ -340,10 +346,19 @@ func TestQuota_acceptance(t *testing.T) {
 				_, err := dbopsClient.CreateQuota(ctx, dbops.Quota{Name: "service_quota"}, clusterName)
 				return err
 			},
-			Resource:        notGranted,
+			Resource:        minimal,
 			ResourceName:    resourceName,
 			ResourceAddress: fmt.Sprintf("%s.%s", resourceType, resourceName),
 			ExpectError:     regexp.MustCompile("Import it with"),
+		},
+		{
+			Name:            "Create quota without grantees is rejected using Native protocol on a single replica",
+			ChEnv:           map[string]string{"CONFIGFILE": "config-single.xml"},
+			Protocol:        "native",
+			Resource:        noGrantees,
+			ResourceName:    resourceName,
+			ResourceAddress: fmt.Sprintf("%s.%s", resourceType, resourceName),
+			ExpectError:     regexp.MustCompile(`Exactly one of these attributes must be configured`),
 		},
 		// Single replica, http
 		{
@@ -351,7 +366,7 @@ func TestQuota_acceptance(t *testing.T) {
 			ChEnv:                 map[string]string{"CONFIGFILE": "config-single.xml"},
 			Protocol:              "http",
 			Resource:              initial(nil),
-			UpdateResource:        &notGranted,
+			UpdateResource:        &minimal,
 			UpdateExpectNoReplace: true,
 			ResourceName:          resourceName,
 			ResourceAddress:       fmt.Sprintf("%s.%s", resourceType, resourceName),

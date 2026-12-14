@@ -13,10 +13,9 @@ description: |-
   Every change is applied in place with ALTER QUOTA, except cluster_name, which recreates the quota. ClickHouse keeps the consumption counted so far, with these exceptions:
   Removing an interval, or changing its duration, discards its consumption: an interval with a new duration starts from zero.Consumption is counted per key value, so changing keyed_by starts counting from zero for the new keys.Toggling randomized keeps the windows that are already counted; only keys counted for the first time afterwards, or after a server restart, start their windows the new way.
   Grantees
-  Set at most one of:
+  Set exactly one of:
   grantee_names: a set of user and role names. ClickHouse stores these as one untyped list and resolves each name to a user before a role, so users and roles are not distinguished here.grantee_all_except: apply to all users and roles, excluding the ones listed. An empty set ([]) applies to everyone with no exclusions.
-  When neither is set, the quota applies to nobody (TO NONE).
-  When a grantee is dropped, ClickHouse removes it from the quota, and recreating a user or role with the same name doesn't add it back. The next plan shows the grantee being added again.
+  When a grantee is dropped, ClickHouse removes it from the quota, and recreating a user or role with the same name doesn't add it back. The next plan shows the grantee being added again. A quota changed outside Terraform to apply to nobody also shows as a change.
   ClickHouse versions
   max_failed_sequential_authentications requires ClickHouse 24.2, keyed_by = "normalized_query_hash" and max_queries_per_normalized_hash 26.4, and max_written_rows 26.10. Plan fails with an error when the server is older.Before 26.6, ClickHouse enforces only one of the quotas that apply to a user, directly, through a role or with grantee_all_except, and which one is not defined. Put all the intervals for a user in one quota, and keep other quotas, such as one for all users, from applying to that user.Before 26.10, changing keyed_by to client_key silently doesn't apply to a user who has already connected without a client key: ClickHouse keeps the previous key and limits for that user, also on new connections, and may stop applying other quota changes to connected users. Since 26.10, such a user's queries fail until the client supplies a key.
 ---
@@ -45,14 +44,12 @@ Every change is applied in place with `ALTER QUOTA`, except `cluster_name`, whic
 
 ## Grantees
 
-Set at most one of:
+Set exactly one of:
 
 - `grantee_names`: a set of user and role names. ClickHouse stores these as one untyped list and resolves each name to a user before a role, so users and roles are not distinguished here.
 - `grantee_all_except`: apply to all users and roles, excluding the ones listed. An empty set (`[]`) applies to everyone with no exclusions.
 
-When neither is set, the quota applies to nobody (`TO NONE`).
-
-When a grantee is dropped, ClickHouse removes it from the quota, and recreating a user or role with the same name doesn't add it back. The next plan shows the grantee being added again.
+When a grantee is dropped, ClickHouse removes it from the quota, and recreating a user or role with the same name doesn't add it back. The next plan shows the grantee being added again. A quota changed outside Terraform to apply to nobody also shows as a change.
 
 ## ClickHouse versions
 

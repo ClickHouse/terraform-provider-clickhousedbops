@@ -43,7 +43,14 @@ resource "clickhousedbops_quota" "all_except_service" {
   grantee_all_except = [clickhousedbops_user.service.name]
 }
 
-resource "clickhousedbops_quota" "not_granted" {
+# An empty grantee_all_except set applies the quota to everyone, with no exclusions.
+resource "clickhousedbops_quota" "all_users" {
   cluster_name = var.cluster_name
-  name         = "not_granted"
+  name         = "all_users"
+
+  intervals = {
+    "1 day" = {}
+  }
+
+  grantee_all_except = []
 }

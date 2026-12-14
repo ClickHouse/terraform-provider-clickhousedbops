@@ -208,7 +208,7 @@ func (r *Resource) Configure(_ context.Context, req resource.ConfigureRequest, _
 
 func (r *Resource) ConfigValidators(_ context.Context) []resource.ConfigValidator {
 	return []resource.ConfigValidator{
-		resourcevalidator.Conflicting(
+		resourcevalidator.ExactlyOneOf(
 			path.MatchRoot("grantee_names"),
 			path.MatchRoot("grantee_all_except"),
 		),
