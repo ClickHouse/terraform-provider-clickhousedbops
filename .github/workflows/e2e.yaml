@@ -1,12 +1,48 @@
 name: Run E2E tests
 
 on:
+  workflow_call:
+    inputs:
+      upgrade_test:
+        type: boolean
+        default: true
+        description: "Check that upgrading from the latest release plans no changes"
+      terraform_releases:
+        type: number
+        default: 1
+        description: "How many of the latest terraform and tofu releases to test"
+      ref:
+        type: string
+        default: ""
+        description: "The commit to test, the one that triggered the workflow by default"
+      docker:
+        type: boolean
+        default: true
+        description: "Run the examples against local ClickHouse clusters"
+      cloud:
+        type: boolean
+        default: true
+        description: "Run the examples against ClickHouse Cloud"
+    secrets:
+      CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS:
+        required: false
   workflow_dispatch:
     inputs:
       upgrade_test:
         type: boolean
         default: true
         description: "Check that upgrading from the latest release plans no changes"
+      docker:
+        type: boolean
+        default: true
+        description: "Run the examples against local ClickHouse clusters"
+      cloud:
+        type: boolean
+        default: true
+        description: "Run the examples against ClickHouse Cloud"
+
+permissions:
+  contents: read
 
 defaults:
   run:
@@ -14,9 +50,10 @@ defaults:
 
 jobs:
   list-clickhouse-versions:
+    if: inputs.docker
     outputs:
       versions: ${{ steps.list.outputs.versions }}
-    runs-on: k8s-nano
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -26,7 +63,7 @@ jobs:
   list-terraform-versions:
     outputs:
       versions: ${{ steps.list.outputs.versions }}
-    runs-on: k8s-nano
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,13 +71,13 @@ jobs:
         id: list
         with:
           repo: 'hashicorp/terraform'
-          count: '1'
+          count: ${{ inputs.terraform_releases || 1 }}
           min: '1.11.0'
 
   list-tofu-versions:
     outputs:
       versions: ${{ steps.list.outputs.versions }}
-    runs-on: k8s-nano
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,13 +85,14 @@ jobs:
         id: list
         with:
           repo: 'opentofu/opentofu'
-          count: '1'
+          count: ${{ inputs.terraform_releases || 1 }}
           min: '1.11.0'
 
   prepare-matrix:
+    if: inputs.docker
     outputs:
       matrix: ${{ steps.matrix.outputs.matrix }}
-    runs-on: k8s-nano
+    runs-on: ubuntu-latest
     needs: ['list-clickhouse-versions', 'list-terraform-versions', 'list-tofu-versions']
     steps:
       - name: Checkout
@@ -66,253 +104,111 @@ jobs:
           tofu_versions_json: ${{ needs.list-tofu-versions.outputs.versions }}
           clickhouse_versions_json: ${{ needs.list-clickhouse-versions.outputs.versions }}
 
-  build:
-    runs-on: k8s-large
+  binaries:
+    runs-on: ubuntu-latest
+    needs: ['list-terraform-versions', 'list-tofu-versions']
+    steps:
+      - name: Download terraform and tofu
+        env:
+          TERRAFORM_VERSIONS: ${{ needs.list-terraform-versions.outputs.versions }}
+          TOFU_VERSIONS: ${{ needs.list-tofu-versions.outputs.versions }}
+        run: |
+          mkdir -p bin
+          for version in $(jq -r '.[]' <<< "$TERRAFORM_VERSIONS"); do
+            curl -sSfL -o terraform.zip "https://releases.hashicorp.com/terraform/${version}/terraform_${version}_linux_amd64.zip"
+            unzip -o terraform.zip terraform -d "bin/terraform-${version}"
+          done
+          for version in $(jq -r '.[]' <<< "$TOFU_VERSIONS"); do
+            curl -sSfL -o tofu.zip "https://github.com/opentofu/opentofu/releases/download/v${version}/tofu_${version}_linux_amd64.zip"
+            unzip -o tofu.zip tofu -d "bin/tofu-${version}"
+          done
+
+      # test.yaml calls this workflow twice in one run, and artifact names are unique per run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
+        with:
+          name: terraform-binaries-${{ inputs.docker }}-${{ inputs.cloud }}
+          path: bin
+
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: ['binaries', 'prepare-matrix']
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
 
       - name: Setup go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
-          cache: true
+          # A /test commit runs in the default branch's cache scope, which the release build restores.
+          cache: ${{ inputs.ref == '' }}
 
-      - name: Create tmp dir
-        run: |
-          TMPDIR="$(mktemp -d)"
-          echo "TMPDIR=$TMPDIR" >> $GITHUB_ENV
-
-      - name: Build terraform provider
-        run: |
-          CGO_ENABLED=0 go build -o $TMPDIR/terraform-provider-clickhousedbops
-          
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: terraform-provider-clickhousedbops
-          path: ${{ env.TMPDIR }}
+          name: terraform-binaries-${{ inputs.docker }}-${{ inputs.cloud }}
+          path: bin
 
-  database:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  role:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  user:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  grantrole:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  grantprivilege:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  settingsprofile:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  rowpolicy:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-          upgrade_test: ${{ inputs.upgrade_test }}
-
-  namedcollection:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    needs: ['build', 'prepare-matrix']
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-
-  notify:
-    name: "E2E tests"
-    runs-on: k8s-nano
-    needs: ['build', 'list-clickhouse-versions', 'list-terraform-versions', 'list-tofu-versions', 'prepare-matrix', 'database', 'role', 'user', 'grantrole', 'grantprivilege', 'settingsprofile', 'rowpolicy', 'namedcollection']
-    if: always()
-    steps:
-      - name: Successful run
-        if: ${{ !(contains(needs.*.result, 'failure')) }}
-        run: exit 0
-
-      - name: Generate Token
-        id: generate-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.WORKFLOW_AUTH_PUBLIC_APP_ID }}
-          private-key: ${{ secrets.WORKFLOW_AUTH_PUBLIC_PRIVATE_KEY }}
-
-      - name: Send status check
+      - name: Run examples
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          CLICKHOUSE_VERSION: ${{ matrix.clickhouse_version }}
+          TEST_CLICKHOUSE_CLUSTER_TYPE: ${{ matrix.cluster_type }}
+          TEST_CLICKHOUSE_PROTOCOL: ${{ matrix.protocol }}
+          TEST_TERRAFORM_BINARY: ${{ github.workspace }}/bin/${{ matrix.terraform.binary }}-${{ matrix.terraform.version }}/${{ matrix.terraform.binary }}
+          TEST_UPGRADE: ${{ inputs.upgrade_test }}
         run: |
-          state=""
-          description=""
-          if [ "${{ contains(needs.*.result, 'failure') }}" == "true" ]
-          then
-            state="error"
-            description="E2E tests failed"
-          else
-            state="success"
-            description="E2E tests succeeded"
-          fi
-          
-          gh api \
-            --method POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            /repos/${{ github.repository }}/statuses/${{ github.sha }} \
-            -f "state=$state" \
-            -f "target_url=https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            -f "description=$description" \
-            -f "context=E2E tests"
+          chmod +x "$TEST_TERRAFORM_BINARY"
+          TF_ACC=1 go test -count=1 -v -timeout 15m -run TestExamples_acceptance ./tests
+
+  cloud:
+    # Fork and Dependabot pull requests don't get the repository secrets.
+    if: inputs.cloud && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: ['binaries', 'list-terraform-versions']
+    strategy:
+      fail-fast: false
+      matrix:
+        protocol: ['native', 'http']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          # A /test commit runs in the default branch's cache scope, which the release build restores.
+          cache: ${{ inputs.ref == '' }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: terraform-binaries-${{ inputs.docker }}-${{ inputs.cloud }}
+          path: bin
+
+      - name: Run examples against ClickHouse Cloud
+        env:
+          # {"hostname": "<service>.<region>.<provider>.clickhouse.cloud", "user": "<admin user>", "password": "<password>"}
+          CREDENTIALS: ${{ secrets.CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS }}
+          TEST_CLICKHOUSE_PROTOCOL: ${{ matrix.protocol }}
+          TEST_UPGRADE: ${{ inputs.upgrade_test }}
+          TEST_TERRAFORM_BINARY: ${{ github.workspace }}/bin/terraform-${{ fromJSON(needs.list-terraform-versions.outputs.versions)[0] }}/terraform
+        run: |
+          chmod +x "$TEST_TERRAFORM_BINARY"
+          TEST_CLICKHOUSE_HOST="$(jq -re '.hostname | select(. != "")' <<< "$CREDENTIALS")"
+          TEST_CLICKHOUSE_USER="$(jq -re .user <<< "$CREDENTIALS")"
+          TEST_CLICKHOUSE_PASSWORD="$(jq -re .password <<< "$CREDENTIALS")"
+          # GitHub doesn't reliably redact the fields of a structured secret.
+          echo "::add-mask::$TEST_CLICKHOUSE_HOST"
+          echo "::add-mask::$TEST_CLICKHOUSE_PASSWORD"
+          export TEST_CLICKHOUSE_HOST TEST_CLICKHOUSE_USER TEST_CLICKHOUSE_PASSWORD
+          TF_ACC=1 TEST_CLICKHOUSE_SECURE=true go test -count=1 -v -timeout 15m -run TestExamples_acceptance ./tests

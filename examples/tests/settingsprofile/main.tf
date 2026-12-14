@@ -1,11 +1,11 @@
 resource "clickhousedbops_settings_profile" "profile1" {
   cluster_name = var.cluster_name
-  name         = "profile1"
+  name         = "${var.name_prefix}profile1"
 }
 
 resource "clickhousedbops_settings_profile" "profile2" {
   cluster_name = var.cluster_name
-  name         = "profile2"
+  name         = "${var.name_prefix}profile2"
 
   inherit_from = ["default", clickhousedbops_settings_profile.profile1.name]
 }
@@ -27,14 +27,19 @@ resource "clickhousedbops_setting" "setting2" {
 
 resource "clickhousedbops_role" "tester" {
   cluster_name = var.cluster_name
-  name         = "tester"
+  name         = "${var.name_prefix}tester"
 }
 
 resource "clickhousedbops_user" "john" {
-  cluster_name                    = var.cluster_name
-  name                            = "john"
-  password_sha256_hash_wo         = sha256("test")
-  password_sha256_hash_wo_version = 1
+  cluster_name = var.cluster_name
+  name         = "${var.name_prefix}john"
+
+  auth {
+    sha256_hash {
+      value_wo         = sha256("test")
+      value_wo_version = 1
+    }
+  }
 }
 
 resource "clickhousedbops_settings_profile_association" "userassociation" {
