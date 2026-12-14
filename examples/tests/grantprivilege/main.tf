@@ -1,13 +1,18 @@
 resource "clickhousedbops_role" "reader" {
   cluster_name = var.cluster_name
-  name         = "reader"
+  name         = "${var.name_prefix}reader"
 }
 
 resource "clickhousedbops_user" "john" {
-  cluster_name                    = var.cluster_name
-  name                            = "john"
-  password_sha256_hash_wo         = sha256("test")
-  password_sha256_hash_wo_version = 1
+  cluster_name = var.cluster_name
+  name         = "${var.name_prefix}john"
+
+  auth {
+    sha256_hash {
+      value_wo         = sha256("test")
+      value_wo_version = 1
+    }
+  }
 }
 
 resource "clickhousedbops_grant_privilege" "grant_show_to_role" {
@@ -70,12 +75,14 @@ resource "clickhousedbops_grant_privilege" "grant_current_grants_to_role" {
   current_grants    = true
 }
 
+# On ClickHouse Cloud the default user can't DROP or ALTER the internal sql-console user, so it grants these through CURRENT GRANTS.
 resource "clickhousedbops_grant_privilege" "grant_user_admin_to_role" {
   for_each          = toset(["CREATE USER", "DROP USER", "ALTER USER", "CREATE ROLE"])
   cluster_name      = var.cluster_name
   privilege_name    = each.key
   grantee_role_name = clickhousedbops_role.reader.name
   grant_option      = true
+  current_grants    = var.cloud
 }
 
 resource "clickhousedbops_grant_privilege" "grant_create_user_on_object_to_user" {

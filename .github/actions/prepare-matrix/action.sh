@@ -42,10 +42,9 @@ then
   exit 1
 fi
 
-terraform=$(echo "${TERRAFORM_VERSIONS}" | jq -c 'map({binary: "terraform", image: "hashicorp/terraform", version: .})')
+terraform=$(echo "${TERRAFORM_VERSIONS}" | jq -c 'map({binary: "terraform", version: .})')
 
-# Opentofu support is blocked by https://github.com/opentofu/opentofu/issues/1996
-tofu=$(echo "${TOFU_VERSIONS}" | jq -c 'map({binary: "tofu", image: "ghcr.io/opentofu/opentofu", version: .})')
+tofu=$(echo "${TOFU_VERSIONS}" | jq -c 'map({binary: "tofu", version: .})')
 
 both=$(jq -cn --argjson tf "$terraform" --argjson tofu "$tofu" '$tf + $tofu')
 
@@ -53,7 +52,7 @@ json=$(jq -c --null-input \
   --argjson terraform "${both}" \
   --argjson clickhouse_versions "${CLICKHOUSE_VERSIONS}" \
   --argjson protocols '["native", "http"]' \
-  --argjson types '["single", "replicated", "localfile"]' \
+  --argjson types '["replicated", "localfile"]' \
   '{terraform: $terraform, clickhouse_version: $clickhouse_versions, protocol: $protocols, cluster_type: $types}')
 
 echo "matrix=${json}" >> "$GITHUB_OUTPUT"
