@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/testcontainers/testcontainers-go"
+	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/ClickHouse/terraform-provider-clickhousedbops/internal/clickhouseclient"
@@ -20,6 +21,7 @@ import (
 const (
 	nativePort = "9000/tcp"
 	httpPort   = "8123/tcp"
+	keeperPort = "9181/tcp"
 )
 
 // Server is a ClickHouse server reachable from tests.
@@ -53,8 +55,46 @@ func StartWithConfig(t testing.TB, version, config string) Server {
 		return external(t, host)
 	}
 
+	return startContainer(t, cmp.Or(version, os.Getenv("CLICKHOUSE_VERSION"), "latest"), config)
+}
+
+// StartCluster runs Keeper and two replicas with config on a private network, under the host names config uses, and returns the first replica.
+func StartCluster(t testing.TB, version, config string) Server {
+	t.Helper()
+
 	ctx := t.Context()
-	ctr, err := testcontainers.Run(ctx, "clickhouse/clickhouse-server:"+cmp.Or(version, os.Getenv("CLICKHOUSE_VERSION"), "latest"),
+	version = cmp.Or(version, os.Getenv("CLICKHOUSE_VERSION"), "latest")
+	nw, err := network.New(ctx)
+	if err != nil {
+		t.Fatalf("creating network: %v", err)
+	}
+	testcontainers.CleanupNetwork(t, nw)
+
+	keeper, err := testcontainers.Run(ctx, "clickhouse/clickhouse-keeper:"+version,
+		network.WithNetwork([]string{"keeper"}, nw),
+		testcontainers.WithFiles(testcontainers.ContainerFile{
+			Reader:            strings.NewReader(tests.KeeperListen),
+			ContainerFilePath: "/etc/clickhouse-keeper/keeper_config.d/listen.xml",
+			FileMode:          0o644,
+		}),
+		testcontainers.WithExposedPorts(keeperPort),
+		testcontainers.WithWaitStrategy(wait.ForListeningPort(keeperPort)),
+	)
+	testcontainers.CleanupContainer(t, keeper)
+	if err != nil {
+		t.Fatalf("starting Keeper container: %v", err)
+	}
+
+	first := startContainer(t, version, config, network.WithNetwork([]string{"tests-clickhouse-1"}, nw))
+	startContainer(t, version, config, network.WithNetwork([]string{"tests-clickhouse-2"}, nw))
+	return first
+}
+
+func startContainer(t testing.TB, version, config string, options ...testcontainers.ContainerCustomizer) Server {
+	t.Helper()
+
+	ctx := t.Context()
+	ctr, err := testcontainers.Run(ctx, "clickhouse/clickhouse-server:"+version, append([]testcontainers.ContainerCustomizer{
 		testcontainers.WithEnv(map[string]string{"CLICKHOUSE_SKIP_USER_SETUP": "1"}),
 		testcontainers.WithFiles(testcontainers.ContainerFile{
 			Reader:            strings.NewReader(config),
@@ -62,8 +102,8 @@ func StartWithConfig(t testing.TB, version, config string) Server {
 			FileMode:          0o644,
 		}),
 		testcontainers.WithExposedPorts(nativePort, httpPort),
-		testcontainers.WithWaitStrategy(wait.ForAll(wait.ForHTTP("/ping").WithPort(httpPort), wait.ForListeningPort(nativePort)).WithStartupTimeoutDefault(2*time.Minute)),
-	)
+		testcontainers.WithWaitStrategy(wait.ForAll(wait.ForHTTP("/ping").WithPort(httpPort), wait.ForListeningPort(nativePort)).WithStartupTimeoutDefault(2 * time.Minute)),
+	}, options...)...)
 	testcontainers.CleanupContainer(t, ctr)
 	if err != nil {
 		t.Fatalf("starting ClickHouse container: %v", err)

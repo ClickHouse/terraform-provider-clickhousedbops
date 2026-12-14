@@ -1,11 +1,11 @@
 resource "clickhousedbops_role" "reader" {
   cluster_name = var.cluster_name
-  name         = "reader"
+  name         = "${var.name_prefix}reader"
 }
 
 resource "clickhousedbops_role" "writer" {
   cluster_name = var.cluster_name
-  name         = "writer"
+  name         = "${var.name_prefix}writer"
 }
 
 resource "clickhousedbops_grant_role" "role_to_role" {
@@ -16,10 +16,15 @@ resource "clickhousedbops_grant_role" "role_to_role" {
 }
 
 resource "clickhousedbops_user" "user" {
-  cluster_name                    = var.cluster_name
-  name                            = "user"
-  password_sha256_hash_wo         = sha256("test")
-  password_sha256_hash_wo_version = 1
+  cluster_name = var.cluster_name
+  name         = "${var.name_prefix}user"
+
+  auth {
+    sha256_hash {
+      value_wo         = sha256("test")
+      value_wo_version = 1
+    }
+  }
 }
 
 resource "clickhousedbops_grant_role" "role_to_user" {
