@@ -92,8 +92,13 @@ func TestIntervalKeysValidator(t *testing.T) {
 	}{
 		{name: "distinct", keys: []string{"1 hour", "1 day", "90 minutes"}},
 		{name: "invalid key", keys: []string{"1 hour", "1 fortnight"}, wantErrors: 1},
-		{name: "same duration", keys: []string{"1 hour", "60 minutes"}, wantErrors: 1},
-		{name: "same duration three times", keys: []string{"1 hour", "60 minutes", "3600 seconds"}, wantErrors: 2},
+		{name: "plural and largest units", keys: []string{"2 weeks", "1 month", "4294967295 seconds"}},
+		{name: "smaller unit", keys: []string{"60 minutes"}, wantErrors: 1},
+		{name: "days of a week", keys: []string{"7 days"}, wantErrors: 1},
+		{name: "months of a year", keys: []string{"12 months"}, wantErrors: 1},
+		{name: "plural of one", keys: []string{"1 hours"}, wantErrors: 1},
+		{name: "singular of many", keys: []string{"2 hour"}, wantErrors: 1},
+		{name: "same duration", keys: []string{"1 hour", "60 minutes", "3600 seconds"}, wantErrors: 2},
 	}
 
 	for _, tt := range tests {

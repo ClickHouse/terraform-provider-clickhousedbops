@@ -4,7 +4,7 @@ Resource can be imported by `id` or name, prefixed with the cluster name on a mu
 
 ## Intervals
 
-`intervals` is keyed by the interval duration, for example `"1 hour"`, `"90 minutes"` or `"2 days"`. ClickHouse identifies an interval by its duration in seconds, so two keys with the same duration (`"1 hour"` and `"60 minutes"`) are rejected. A month is 1/12 of a year and a year is 365.2425 days, so `"1 month"` is 2629746 seconds. The longest interval is 4294967295 seconds (about 136 years).
+`intervals` is keyed by the interval duration, for example `"1 hour"`, `"90 minutes"` or `"2 days"`. ClickHouse keeps only the duration of an interval in seconds and the provider reads it back in the largest unit that divides it, so keys must be written that way, singular for 1 and plural otherwise: `"1 hour"`, not `"60 minutes"` or `"3600 seconds"`; `"1 week"`, not `"7 days"`. Other spellings are rejected with the expected form, so that a key doesn't show as changed after import. A month is 1/12 of a year and a year is 365.2425 days, so `"1 month"` is 2629746 seconds. The longest interval is 4294967295 seconds (about 136 years).
 
 Interval windows are aligned to the Unix epoch, in UTC: an hourly window ends at the start of every hour and a daily one at midnight UTC. A weekly window ends on Thursday at midnight UTC, because 1 January 1970 was a Thursday. Months, quarters and years are blocks of their length in seconds counted from the epoch, not calendar months. Set `randomized = true` to start the window of every key at a random point instead.
 

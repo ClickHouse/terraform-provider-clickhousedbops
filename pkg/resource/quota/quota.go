@@ -164,7 +164,7 @@ func (r *Resource) Schema(_ context.Context, _ resource.SchemaRequest, resp *res
 			},
 			"intervals": schema.MapNestedAttribute{
 				Optional:    true,
-				Description: "Intervals the quota counts consumption over, keyed by their duration: a positive integer and a unit separated by a space, for example `\"1 hour\"` or `\"90 minutes\"`. Units are `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter` and `year`, optionally plural; a month is 1/12 of a year of 365.2425 days. An interval without limits only tracks consumption. A limit left out is not enforced; ClickHouse also treats a limit of 0 as no limit.",
+				Description: "Intervals the quota counts consumption over, keyed by their duration: a positive integer and a unit separated by a space, for example `\"1 hour\"` or `\"90 minutes\"`. Units are `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter` and `year`; use the largest unit that divides the duration, singular for 1 and plural otherwise (`\"1 hour\"`, not `\"60 minutes\"` or `\"1 hours\"`). A month is 1/12 of a year of 365.2425 days. An interval without limits only tracks consumption. A limit left out is not enforced; ClickHouse also treats a limit of 0 as no limit.",
 				NestedObject: schema.NestedAttributeObject{
 					Attributes: intervalAttributes(),
 				},

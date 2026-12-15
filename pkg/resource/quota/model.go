@@ -119,8 +119,9 @@ func (m *Quota) toDBOps(ctx context.Context) (dbops.Quota, diag.Diagnostics) {
 }
 
 // fromDBOps sets the model from the quota on the server. prior is the configuration or state the quota was read for:
-// its interval keys and execution times are kept where they mean what the server has, so that the
-// same interval written as "60 minutes" or an execution time ClickHouse truncates to whole nanoseconds don't show as changes.
+// its execution times are kept where they mean what the server has, so that an execution time ClickHouse truncates
+// to whole nanoseconds doesn't show as a change. Interval keys are always written by formatDuration, which
+// intervalKeysValidator requires of the configuration too.
 func (m *Quota) fromDBOps(quota *dbops.Quota, prior Quota) diag.Diagnostics {
 	var diags diag.Diagnostics
 
@@ -131,7 +132,6 @@ func (m *Quota) fromDBOps(quota *dbops.Quota, prior Quota) diag.Diagnostics {
 		m.KeyedBy = types.StringValue(quota.KeyedBy)
 	}
 
-	priorKeys := make(map[uint32]string)
 	priorIntervals := make(map[uint32]map[string]attr.Value)
 	if !prior.Intervals.IsNull() && !prior.Intervals.IsUnknown() {
 		for key, element := range prior.Intervals.Elements() {
@@ -139,7 +139,6 @@ func (m *Quota) fromDBOps(quota *dbops.Quota, prior Quota) diag.Diagnostics {
 			if err != nil {
 				continue
 			}
-			priorKeys[seconds] = key
 			if object, ok := element.(types.Object); ok {
 				priorIntervals[seconds] = object.Attributes()
 			}
@@ -150,10 +149,7 @@ func (m *Quota) fromDBOps(quota *dbops.Quota, prior Quota) diag.Diagnostics {
 	if len(quota.Intervals) > 0 {
 		elements := make(map[string]attr.Value, len(quota.Intervals))
 		for _, interval := range quota.Intervals {
-			key, ok := priorKeys[interval.Duration]
-			if !ok {
-				key = formatDuration(interval.Duration)
-			}
+			key := formatDuration(interval.Duration)
 
 			attributes := map[string]attr.Value{
 				randomizedAttribute:    types.BoolValue(interval.Randomized),

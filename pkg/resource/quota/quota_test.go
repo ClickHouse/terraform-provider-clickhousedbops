@@ -241,8 +241,8 @@ func TestQuota_acceptance(t *testing.T) {
 			WithStringAttribute("name", "service_quota_renamed").
 			WithStringAttribute("keyed_by", "client_key,ip_address").
 			WithMapAttribute("intervals", map[string]cty.Value{
-				"60 minutes": intervalValue(map[string]cty.Value{"max_queries": cty.NumberIntVal(2000), "max_read_bytes": cty.NumberIntVal(5)}),
-				"1 month":    intervalValue(map[string]cty.Value{"max_result_rows": cty.NumberIntVal(7)}),
+				"1 hour":  intervalValue(map[string]cty.Value{"max_queries": cty.NumberIntVal(2000), "max_read_bytes": cty.NumberIntVal(5)}),
+				"1 month": intervalValue(map[string]cty.Value{"max_result_rows": cty.NumberIntVal(7)}),
 			}).
 			WithListResourceFieldReference("grantee_names", "clickhousedbops_role", granteeRoleName, "name").
 			AddDependency(user(cluster)).

@@ -81,10 +81,10 @@ func TestFromDBOps(t *testing.T) {
 		GranteeNames: []string{"svc"},
 	}
 
-	t.Run("keeps configured keys and execution time", func(t *testing.T) {
+	t.Run("keeps configured execution time", func(t *testing.T) {
 		prior := Quota{
 			Intervals: intervals(t, map[string]attr.Value{
-				"60 minutes": interval(t, map[string]attr.Value{"max_queries": types.Int64Value(1000), executionTimeAttribute: types.Float64Value(1.001)}),
+				"1 hour": interval(t, map[string]attr.Value{"max_queries": types.Int64Value(1000), executionTimeAttribute: types.Float64Value(1.001)}),
 			}),
 		}
 
@@ -97,7 +97,7 @@ func TestFromDBOps(t *testing.T) {
 		assert.Equal(t, types.StringValue("id"), got.ID)
 		assert.Equal(t, types.StringValue("user_name"), got.KeyedBy)
 		assert.Equal(t, intervals(t, map[string]attr.Value{
-			"60 minutes": interval(t, map[string]attr.Value{"max_queries": types.Int64Value(1000), executionTimeAttribute: types.Float64Value(1.001)}),
+			"1 hour":     interval(t, map[string]attr.Value{"max_queries": types.Int64Value(1000), executionTimeAttribute: types.Float64Value(1.001)}),
 			"90 minutes": interval(t, map[string]attr.Value{randomizedAttribute: types.BoolValue(true), "max_read_rows": types.Int64Value(math.MaxInt64)}),
 			"1 week":     interval(t, nil),
 		}), got.Intervals)

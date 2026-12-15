@@ -69,11 +69,13 @@ func formatDuration(seconds uint32) string {
 	return fmt.Sprintf("%d seconds", seconds)
 }
 
-// intervalKeysValidator checks that the keys of the intervals map are durations and no two of them are equal.
+// intervalKeysValidator checks that the keys of the intervals map are durations written as formatDuration writes them.
+// ClickHouse keeps only the duration in seconds, so a key is read back, for example after import, in that form;
+// any other spelling of the same duration would show as a change.
 type intervalKeysValidator struct{}
 
 func (v intervalKeysValidator) Description(_ context.Context) string {
-	return "keys must be distinct durations such as \"1 hour\" or \"90 minutes\""
+	return "keys must be durations in the largest unit that divides them, such as \"1 hour\" or \"90 minutes\""
 }
 
 func (v intervalKeysValidator) MarkdownDescription(ctx context.Context) string {
@@ -85,21 +87,18 @@ func (v intervalKeysValidator) ValidateMap(_ context.Context, req validator.MapR
 		return
 	}
 
-	seen := make(map[uint32]string)
 	for _, key := range slices.Sorted(maps.Keys(req.ConfigValue.Elements())) {
 		seconds, err := parseDuration(key)
 		if err != nil {
 			resp.Diagnostics.AddAttributeError(req.Path.AtMapKey(key), "Invalid Quota Interval", err.Error())
 			continue
 		}
-		if other, ok := seen[seconds]; ok {
+		if canonical := formatDuration(seconds); key != canonical {
 			resp.Diagnostics.AddAttributeError(
-				req.Path,
-				"Duplicate Quota Interval",
-				fmt.Sprintf("%q and %q are the same interval of %d seconds. ClickHouse identifies intervals by duration, so keep one of them.", other, key, seconds),
+				req.Path.AtMapKey(key),
+				"Invalid Quota Interval",
+				fmt.Sprintf("Write %q as %q. ClickHouse keeps only the duration of an interval, %d seconds, and it is read back in the largest unit that divides it, so any other spelling would show as a change.", key, canonical, seconds),
 			)
-			continue
 		}
-		seen[seconds] = key
 	}
 }
