@@ -20,6 +20,7 @@ type AuthConfig struct {
 	Strategy types.String `tfsdk:"strategy"`
 	Username types.String `tfsdk:"username"`
 	Password types.String `tfsdk:"password"`
+	JWT      types.String `tfsdk:"jwt"`
 }
 
 type TLSConfig struct {
