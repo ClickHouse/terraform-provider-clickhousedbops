@@ -4,85 +4,82 @@ on:
   issue_comment:
     types: [created]
 
-permissions: write-all
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  check-comment:
-    name: Parse action from comment
-    if: github.event.issue.pull_request
-    runs-on: k8s-nano
+  authorize:
+    if: github.event.issue.pull_request && (github.event.comment.body == '/test' || startsWith(github.event.comment.body, '/test '))
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.pr.outputs.sha }}
     steps:
-      - name: Check comment
-        id: action
+      - name: Check the commenter can write to the repository
         env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTER: ${{ github.event.comment.user.login }}
+        run: |
+          permission="$(gh api "repos/${{ github.repository }}/collaborators/${COMMENTER}/permission" --jq .permission)"
+          if [ "$permission" != "admin" ] && [ "$permission" != "write" ]; then
+            echo "::error::/test needs write access, ${COMMENTER} has ${permission}"
+            exit 1
+          fi
+
+      # The tests run with the repository secrets, so the comment names the reviewed commit.
+      - name: Check the pull request head is the reviewed commit
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
           BODY: ${{ github.event.comment.body }}
         run: |
-          case "${BODY}" in
-          /test)
-            echo "action=test" >> "$GITHUB_OUTPUT"
-          ;;
-          esac
-
-      - name: Generate Token
-        if: ${{ steps.action.outputs.action != '' }}
-        id: generate-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          app-id: ${{ secrets.WORKFLOW_AUTH_PUBLIC_APP_ID }}
-          private-key: ${{ secrets.WORKFLOW_AUTH_PUBLIC_PRIVATE_KEY }}
-
-      - name: Check Organization Membership
-        if: ${{ steps.action.outputs.action != '' }}
-        id: check-membership
-        run: |
-          ORG_NAME="${{ github.repository_owner }}"
-          USERNAME="${{ github.event.comment.user.login }}"
-          MEMBERSHIP_URL="https://api.github.com/orgs/$ORG_NAME/members/$USERNAME"
-
-          STATUS=$(curl -w '%{response_code}' -o /dev/null -L -s -H "Authorization: Bearer ${{ steps.generate-token.outputs.token }}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" $MEMBERSHIP_URL)
-
-          if [ "$STATUS" == "204" ]
-          then
-            echo "User ${{ github.event.comment.user.login }} is a member of $ORG_NAME"
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "User ${{ github.event.comment.user.login }} is not a member of $ORG_NAME, skipping (status = $STATUS)"
-            echo "ok=false" >> "$GITHUB_OUTPUT"
+          reviewed="${BODY#/test }"
+          # A short prefix can be matched by a crafted commit pushed after the review.
+          if ! [[ "$reviewed" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Use /test <full commit sha>"
+            exit 1
           fi
-          
-      - name: React to comment
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: |
-          content=""
-          if [ "${{ steps.check-membership.outputs.ok }}" == "true" ]
-          then
-            content="+1"
-          else
-            content="-1"
+          sha="$(gh pr view "${{ github.event.issue.number }}" -R "${{ github.repository }}" --json headRefOid --jq .headRefOid)"
+          if [ "$sha" != "$reviewed" ]; then
+            echo "::error::The pull request head is ${sha}, not ${reviewed}"
+            exit 1
           fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 
-          gh api \
-            --method POST \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            /repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}/reactions \
-            -f "content=$content"
-
-      - name: Get PR Info
-        if: ${{ steps.check-membership.outputs.ok == 'true' && steps.action.outputs.action != '' }}
-        id: pr_info
+      - name: React to the comment
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/issues/comments/${{ github.event.comment.id }}/reactions" -f content=+1
+
+  e2e:
+    needs: ['authorize']
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yaml
+    secrets:
+      CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS: ${{ secrets.CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS }}
+    with:
+      ref: ${{ needs.authorize.outputs.sha }}
+      upgrade_test: ${{ !contains(github.event.issue.labels.*.name, 'allow-upgrade-diff') }}
+
+  report:
+    needs: ['authorize', 'e2e']
+    if: always() && needs.authorize.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      statuses: write
+    steps:
+      - name: Report the result on the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATE: ${{ needs.e2e.result == 'success' && 'success' || 'failure' }}
         run: |
-          set -o pipefail
-          
-          base_ref_name="$(gh pr view ${{ github.event.issue.number }} -R ${{ github.repository }} --json 'headRefName' | jq -r .headRefName)"
-          
-          echo "base_ref_name=$base_ref_name" >> "$GITHUB_OUTPUT"
-
-      - name: Trigger e2e tests
-        if: ${{ steps.check-membership.outputs.ok == 'true' && steps.action.outputs.action == 'test' }}
-        env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
-        run: gh workflow run e2e.yaml --ref "${{ steps.pr_info.outputs.base_ref_name }}" -R ${{ github.repository }} -f upgrade_test=${{ !contains(github.event.issue.labels.*.name, 'allow-upgrade-diff') }}
+          gh api --method POST "repos/${{ github.repository }}/statuses/${{ needs.authorize.outputs.sha }}" \
+            -f state="$STATE" \
+            -f context="E2E tests (/test)" \
+            -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
