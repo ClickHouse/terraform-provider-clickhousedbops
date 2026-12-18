@@ -16,6 +16,10 @@ type CapabilityFlags struct {
 	SourcesGrantReadWriteSeparation bool
 	GrantsWildcardColumn            bool
 	SourceGrantFilters              bool
+	// Quota resource types and keys added after the quota syntax itself.
+	QuotaFailedSequentialAuthentications bool
+	QuotaNormalizedQueryHash             bool
+	QuotaWrittenRows                     bool
 }
 
 // Initialize a new CapabilityFlags structure based on the ClickHouse version.
@@ -29,6 +33,10 @@ func NewCapabilityFlags(chVersion string) *CapabilityFlags {
 	if semver.Compare(chVersion, "v26.7.0") >= 0 {
 		flags.GrantsWildcardColumn = true
 	}
+
+	flags.QuotaFailedSequentialAuthentications = semver.Compare(chVersion, "v24.2.0") >= 0
+	flags.QuotaNormalizedQueryHash = semver.Compare(chVersion, "v26.4.0") >= 0
+	flags.QuotaWrittenRows = semver.Compare(chVersion, "v26.10.0") >= 0
 
 	return flags
 }
@@ -54,6 +62,10 @@ func (i *impl) detectCapabilityFlags(ctx context.Context) (*CapabilityFlags, err
 		SourcesGrantReadWriteSeparation: semver.Compare(version, "v25.7.0") >= 0,
 		GrantsWildcardColumn:            semver.Compare(version, "v26.7.0") >= 0,
 		SourceGrantFilters:              sourceGrantFilters,
+
+		QuotaFailedSequentialAuthentications: semver.Compare(version, "v24.2.0") >= 0,
+		QuotaNormalizedQueryHash:             semver.Compare(version, "v26.4.0") >= 0,
+		QuotaWrittenRows:                     semver.Compare(version, "v26.10.0") >= 0,
 	}, nil
 }
 
