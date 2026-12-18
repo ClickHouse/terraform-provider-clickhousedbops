@@ -77,6 +77,8 @@ func TestQuota(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, created, found)
 
+			// The test connects as server.Username, so it stays out of these limits: ClickHouse
+			// 26.8+ enforces every quota that applies to a user, and 1 query a minute locks it out.
 			updated, err := client.UpdateQuota(ctx, Quota{
 				ID:   created.ID,
 				Name: renamed,
@@ -85,7 +87,7 @@ func TestQuota(t *testing.T) {
 					{Duration: 3600, Limits: map[string]uint64{"result_rows": 7}},
 				},
 				GranteeAll:       true,
-				GranteeAllExcept: []string{user},
+				GranteeAllExcept: []string{server.Username, user},
 			}, nil)
 			require.NoError(t, err)
 			require.Equal(t, Quota{
@@ -96,7 +98,7 @@ func TestQuota(t *testing.T) {
 					{Duration: 3600, Limits: map[string]uint64{"result_rows": 7}},
 				},
 				GranteeAll:       true,
-				GranteeAllExcept: []string{user},
+				GranteeAllExcept: []string{server.Username, user},
 			}, *updated)
 
 			// Nobody and no intervals.
