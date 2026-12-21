@@ -20,7 +20,7 @@ services:
       replicas: ${REPLICAS:-2}
       endpoint_mode: dnsrr
     healthcheck:
-      test: [ "CMD", "wget", "http://localhost:8123", "-O", "/dev/null" ]
+      test: [ "CMD", "clickhouse", "client", "--password", "test", "-q", "SELECT 1" ]
       timeout: 2s
       retries: 3
       start_period: 5s
