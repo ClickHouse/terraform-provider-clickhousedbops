@@ -1,6 +1,6 @@
 resource "clickhousedbops_user" "john" {
   cluster_name = var.cluster_name
-  name         = "john"
+  name         = "${var.name_prefix}john"
   # You'll want to generate the password and feed it here instead of hardcoding.
   password_sha256_hash_wo         = sha256("test")
   password_sha256_hash_wo_version = 1
@@ -8,7 +8,7 @@ resource "clickhousedbops_user" "john" {
 
 resource "clickhousedbops_user" "jane" {
   cluster_name = var.cluster_name
-  name         = "jane"
+  name         = "${var.name_prefix}jane"
 
   auth {
     sha256_hash {
@@ -20,7 +20,10 @@ resource "clickhousedbops_user" "jane" {
 }
 
 resource "clickhousedbops_user" "anyone" {
-  name = "anyone"
+  # ClickHouse Cloud doesn't allow NO_PASSWORD users.
+  count = var.cloud ? 0 : 1
+
+  name = "${var.name_prefix}anyone"
 
   auth {
     no_password {}
@@ -28,7 +31,7 @@ resource "clickhousedbops_user" "anyone" {
 }
 
 resource "clickhousedbops_user" "multiple" {
-  name = "multiple"
+  name = "${var.name_prefix}multiple"
 
   auth {
     sha256_hash {

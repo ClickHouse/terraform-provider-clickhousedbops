@@ -1,7 +1,13 @@
 name: Run go tests
 
 on:
-  pull_request: {}
+  pull_request:
+    # Labels decide whether the upgrade test runs, and a re-run keeps the labels of its first run.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 defaults:
   run:
@@ -56,3 +62,28 @@ jobs:
 
       - name: Run terraform acceptance tests
         run: make tftest RESOURCE=${{ matrix.resource }}
+
+  e2e:
+    uses: ./.github/workflows/e2e.yaml
+    with:
+      cloud: false
+      upgrade_test: ${{ !contains(github.event.pull_request.labels.*.name, 'allow-upgrade-diff') }}
+
+  e2e-cloud:
+    needs: ["tftest"]
+    uses: ./.github/workflows/e2e.yaml
+    secrets:
+      CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS: ${{ secrets.CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS }}
+    with:
+      docker: false
+      upgrade_test: ${{ !contains(github.event.pull_request.labels.*.name, 'allow-upgrade-diff') }}
+
+  # The required "E2E tests" check, reported even when e2e fails or is skipped.
+  e2e-result:
+    name: E2E tests
+    needs: ["e2e", "e2e-cloud"]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check e2e result
+        run: '[ "${{ needs.e2e.result }}" == "success" ] && [ "${{ needs.e2e-cloud.result }}" == "success" ]'
