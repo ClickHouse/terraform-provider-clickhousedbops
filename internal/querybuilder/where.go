@@ -40,6 +40,24 @@ func WhereDiffers(fieldName string, value interface{}) Where {
 	}
 }
 
+// WhereInSubquery matches rows whose field is among the results of the SELECT query, e.g. built with NewSelect.
+// When the outer query runs through cluster() or clusterAllReplicas(), each replica runs the subquery on its own tables.
+func WhereInSubquery(fieldName string, query string) Where {
+	return &subqueryWhere{
+		field: fieldName,
+		query: strings.TrimSuffix(strings.TrimSpace(query), ";"),
+	}
+}
+
+type subqueryWhere struct {
+	field string
+	query string
+}
+
+func (s *subqueryWhere) Clause() string {
+	return fmt.Sprintf("%s IN (%s)", backtick(s.field), s.query)
+}
+
 func IsNull(fieldName string) Where {
 	return &simpleWhere{
 		field: fieldName,

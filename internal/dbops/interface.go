@@ -38,6 +38,12 @@ type Client interface {
 	UpdateRowPolicy(ctx context.Context, rp RowPolicy, clusterName *string) (*RowPolicy, error)
 	DeleteRowPolicy(ctx context.Context, id string, clusterName *string) error
 
+	CreateQuota(ctx context.Context, quota Quota, clusterName *string) (*Quota, error)
+	GetQuota(ctx context.Context, id string, clusterName *string) (*Quota, error)
+	FindQuotaByName(ctx context.Context, name string, clusterName *string) (*Quota, error)
+	UpdateQuota(ctx context.Context, quota Quota, clusterName *string) (*Quota, error)
+	DeleteQuota(ctx context.Context, id string, clusterName *string) error
+
 	CreateSettingsProfile(ctx context.Context, profile SettingsProfile, clusterName *string) (*SettingsProfile, error)
 	GetSettingsProfile(ctx context.Context, id string, clusterName *string) (*SettingsProfile, error)
 	DeleteSettingsProfile(ctx context.Context, id string, clusterName *string) error

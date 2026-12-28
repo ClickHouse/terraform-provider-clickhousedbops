@@ -12,6 +12,7 @@ const (
 	resourceTypeUser            = "USER"
 	resourceTypeSettingsProfile = "SETTINGS PROFILE"
 	resourceTypeNamedCollection = "NAMED COLLECTION"
+	resourceTypeQuota           = "QUOTA"
 )
 
 type DropQueryBuilder interface {
@@ -45,6 +46,10 @@ func NewDropSettingsProfile(resourceName string) DropQueryBuilder {
 
 func NewDropNamedCollection(resourceName string) DropQueryBuilder {
 	return newDrop(resourceTypeNamedCollection, resourceName)
+}
+
+func NewDropQuota(resourceName string) DropQueryBuilder {
+	return newDrop(resourceTypeQuota, resourceName)
 }
 
 func (q *dropQueryBuilder) WithCluster(clusterName *string) DropQueryBuilder {
