@@ -1,6 +1,6 @@
 resource "clickhousedbops_named_collection" "s3_prod" {
   cluster_name = var.cluster_name
-  name         = "s3_prod"
+  name         = "${var.name_prefix}s3_prod"
 
   keys = {
     url           = "https://s3.amazonaws.com/bucket/"
@@ -19,7 +19,7 @@ resource "clickhousedbops_named_collection" "s3_prod" {
 
 resource "clickhousedbops_named_collection" "mysql" {
   cluster_name = var.cluster_name
-  name         = "mysql_conn"
+  name         = "${var.name_prefix}mysql_conn"
 
   keys = {
     host     = "127.0.0.1"

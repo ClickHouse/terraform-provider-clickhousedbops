@@ -20,7 +20,7 @@ variable "auth_strategy" {
 
 variable "username" {
   type    = string
-  default = "default"
+  default = null
 }
 
 variable "password" {
@@ -31,4 +31,14 @@ variable "password" {
 variable "cluster_name" {
   type    = string
   default = null
+}
+
+variable "name_prefix" {
+  type    = string
+  default = ""
+}
+
+variable "cloud" {
+  type    = bool
+  default = false
 }

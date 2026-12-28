@@ -100,6 +100,11 @@
         </replicated>
     </user_directories>
 
+    <named_collections_storage>
+        <type>keeper</type>
+        <path>/clickhouse/named_collections</path>
+    </named_collections_storage>
+
     <profiles>
         <default/>
     </profiles>

@@ -67,193 +67,16 @@ jobs:
           examples="$(find examples/tests/ -name main.tf | xargs -n1 dirname | xargs -n1 basename| jq -cRn '[inputs]')"
           echo "examples=${examples}" >> "$GITHUB_OUTPUT"
 
-  list-clickhouse-versions:
-    outputs:
-      versions: ${{ steps.list.outputs.versions }}
-    runs-on: k8s-nano
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-      - uses: ./.github/actions/find-clickhouse-releases
-        id: list
-
-  list-terraform-versions:
-    outputs:
-      versions: ${{ steps.list.outputs.versions }}
-    runs-on: k8s-nano
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-      - uses: ./.github/actions/find-github-releases
-        id: list
-        with:
-          repo: 'hashicorp/terraform'
-          count: '3'
-          min: '1.11.0'
-
-  list-tofu-versions:
-    outputs:
-      versions: ${{ steps.list.outputs.versions }}
-    runs-on: k8s-nano
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-      - uses: ./.github/actions/find-github-releases
-        id: list
-        with:
-          repo: 'opentofu/opentofu'
-          count: '3'
-          min: '1.11.0'
-
-  prepare-matrix:
-    outputs:
-      matrix: ${{ steps.matrix.outputs.matrix }}
-    runs-on: k8s-nano
-    needs: ['list-clickhouse-versions', 'list-terraform-versions', 'list-tofu-versions']
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-      - id: matrix
-        uses: ./.github/actions/prepare-matrix
-        with:
-          terraform_versions_json: ${{ needs.list-terraform-versions.outputs.versions }}
-          tofu_versions_json: ${{ needs.list-tofu-versions.outputs.versions }}
-          clickhouse_versions_json: ${{ needs.list-clickhouse-versions.outputs.versions }}
-
-  build:
-    runs-on: k8s-medium
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: Setup go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
-        with:
-          go-version-file: 'go.mod'
-          cache: true
-
-      - name: Create tmp dir
-        run: |
-          TMPDIR="$(mktemp -d)"
-          echo "TMPDIR=$TMPDIR" >> $GITHUB_ENV
-
-      - name: Build terraform provider
-        run: |
-          CGO_ENABLED=0 go build -o $TMPDIR/terraform-provider-clickhousedbops
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v4
-        with:
-          name: terraform-provider-clickhousedbops
-          path: ${{ env.TMPDIR }}
-
-  database:
-    runs-on: ubuntu-latest
-    needs: [ 'build', 'prepare-matrix' ]
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-
-  role:
-    runs-on: ubuntu-latest
-    needs: [ 'build', 'prepare-matrix' ]
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-
-  user:
-    runs-on: ubuntu-latest
-    needs: [ 'build', 'prepare-matrix' ]
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-
-  grantrole:
-    runs-on: ubuntu-latest
-    needs: [ 'build', 'prepare-matrix' ]
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
-
-  grantprivilege:
-    runs-on: ubuntu-latest
-    needs: [ 'build', 'prepare-matrix' ]
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.prepare-matrix.outputs.matrix) }}
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
-
-      - name: ${{ github.job }} test
-        uses: ./.github/actions/test
-        with:
-          example: ${{ github.job }}
-          clickhouse_version: ${{ matrix.clickhouse_version }}
-          terraform_image: ${{ matrix.terraform.image }}
-          terraform_version: ${{ matrix.terraform.version }}
-          terraform_binary: ${{ matrix.terraform.binary }}
-          protocol: ${{ matrix.protocol }}
-          cluster_type: ${{ matrix.cluster_type }}
+  e2e:
+    uses: ./.github/workflows/e2e.yaml
+    secrets:
+      CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS: ${{ secrets.CLICKHOUSE_CLOUD_INSTANCE_CREDENTIALS }}
+    with:
+      terraform_releases: 3
 
   report:
     runs-on: k8s-nano
-    needs: ['database', 'role', 'user', 'grantrole', 'grantprivilege']
+    needs: ['e2e']
     if: always()
     steps:
       - name: Successful run
@@ -266,7 +89,7 @@ jobs:
 
   # Bump the provider version in the examples directory
   bump-examples:
-    needs: [ 'validate', 'database', 'role', 'user', 'grantrole', 'grantprivilege']
+    needs: [ 'validate', 'e2e']
     if: ${{ !(contains(needs.*.result, 'failure')) }}
     runs-on: ubuntu-latest
     permissions:
@@ -327,7 +150,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    needs: [ "validate", 'database', 'role', 'user', 'grantrole', 'grantprivilege', "bump-examples" ]
+    needs: [ "validate", 'e2e', "bump-examples" ]
     if: ${{ !(contains(needs.*.result, 'failure')) }}
     steps:
     - name: Checkout
@@ -345,7 +168,7 @@ jobs:
     permissions:
       contents: write
     runs-on: k8s-large
-    needs: [ "validate", "tag", 'database', 'role', 'user', 'grantrole', 'grantprivilege' ]
+    needs: [ "validate", "tag", 'e2e' ]
     if: ${{ !(contains(needs.*.result, 'failure')) }}
     steps:
       - name: Checkout
@@ -359,7 +182,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
         with:
           go-version-file: 'go.mod'
-          cache: true
+          cache: false
 
       - name: Import GPG key
         uses: crazy-max/ghaction-import-gpg@a5df6135843fedd691afbe38f541d68ee155b7fb # v7.1.0
