@@ -25,6 +25,7 @@ type NativeClientConfig struct {
 	Host             string
 	Port             uint16
 	UserPasswordAuth *UserPasswordAuth
+	JWTAuth          *JWTAuth
 	TLSConfig        *tls.Config
 	DialTimeout      time.Duration
 	QueryTimeout     time.Duration
@@ -37,7 +38,7 @@ func NewNativeClient(config NativeClientConfig) (ClickhouseClient, error) {
 	if config.Port == 0 {
 		return nil, errors.New("Port is required")
 	}
-	if config.UserPasswordAuth == nil {
+	if (config.UserPasswordAuth == nil) == (config.JWTAuth == nil) {
 		return nil, errors.New("Exactly one authentication method is required")
 	}
 
@@ -60,6 +61,14 @@ func NewNativeClient(config NativeClientConfig) (ClickhouseClient, error) {
 		}
 
 		options.Auth = auth
+	}
+
+	if config.JWTAuth != nil {
+		token := config.JWTAuth.Token
+		options.Auth = clickhouse.Auth{Database: defaultDatabase}
+		options.GetJWT = func(context.Context) (string, error) {
+			return token, nil
+		}
 	}
 
 	if config.TLSConfig != nil {

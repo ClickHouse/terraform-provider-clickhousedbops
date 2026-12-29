@@ -20,6 +20,7 @@ import (
 type httpClient struct {
 	client       *http.Client
 	baseUrl      url.URL
+	bearerToken  string
 	queryTimeout time.Duration
 }
 
@@ -28,6 +29,7 @@ type HTTPClientConfig struct {
 	Host         string
 	Port         uint16
 	BasicAuth    *BasicAuth
+	JWTAuth      *JWTAuth
 	TLSConfig    *tls.Config
 	DialTimeout  time.Duration
 	QueryTimeout time.Duration
@@ -40,7 +42,7 @@ func NewHTTPClient(config HTTPClientConfig) (ClickhouseClient, error) {
 	if config.Port == 0 {
 		return nil, errors.New("Port is required")
 	}
-	if config.BasicAuth == nil {
+	if (config.BasicAuth == nil) == (config.JWTAuth == nil) {
 		return nil, errors.New("Exactly one authentication method is required")
 	}
 	protocol := "http"
@@ -69,6 +71,11 @@ func NewHTTPClient(config HTTPClientConfig) (ClickhouseClient, error) {
 		}
 	}
 
+	var bearerToken string
+	if config.JWTAuth != nil {
+		bearerToken = config.JWTAuth.Token
+	}
+
 	var dialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 	if config.DialTimeout > 0 {
 		dialContext = (&net.Dialer{Timeout: config.DialTimeout}).DialContext
@@ -76,6 +83,7 @@ func NewHTTPClient(config HTTPClientConfig) (ClickhouseClient, error) {
 
 	return &httpClient{
 		baseUrl:      *baseUrl,
+		bearerToken:  bearerToken,
 		queryTimeout: config.QueryTimeout,
 		client: &http.Client{
 			Transport: &http.Transport{
@@ -145,6 +153,9 @@ func (i *httpClient) runQuery(ctx context.Context, qry string, params map[string
 	}
 
 	req.Header.Add("X-ClickHouse-Format", "JSONCompactStrings")
+	if i.bearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+i.bearerToken)
+	}
 
 	resp, err := i.client.Do(req)
 	if err != nil {
@@ -175,7 +186,7 @@ func (i *httpClient) runQuery(ctx context.Context, qry string, params map[string
 	ctx = tflog.SetField(ctx, "QueryResult", loggableResult(ctx, string(body)))
 
 	if resp.StatusCode != http.StatusOK {
-		return "", errors.New(string(body))
+		return "", errors.Errorf("HTTP %d: %s", resp.StatusCode, body)
 	}
 
 	tflog.Debug(ctx, "Run Query")
